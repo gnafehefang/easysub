@@ -3,8 +3,11 @@ import { createTransport, serverUrl } from './transport.js'
 const kinds = { categories: 'categories', 'payment-methods': 'payment_methods', bundles: 'bundles', currencies: 'currencies', subscriptions: 'subscriptions' }
 const relations = { category_id: 'categories', payment_method_id: 'payment-methods', bundle_id: 'bundles' }
 const clone = value => structuredClone(value)
+const RATES_URL = 'https://open.er-api.com/v6/latest/'
 const prefs = ['base_currency', 'monthly_budget', 'notify_settings', 'category_order']
-export async function createLocal(store, storage, changed, transportFactory = createTransport) {
+// hooks.synced receives { server, tokens, epoch, cursor } after each complete sync; hooks.unlinked
+// fires when sync stops being usable. Android uses them to drive its background change check.
+export async function createLocal(store, storage, changed, transportFactory = createTransport, hooks = {}) {
   const defaultSettings = {
     preferences: { ...Object.fromEntries(prefs.map(key => [key, clone(store.state.user[key] ?? null)])), monthly_budget: null, category_order: [] },
     'notification-config': clone(store.state.config)
@@ -17,10 +20,21 @@ export async function createLocal(store, storage, changed, transportFactory = cr
     doc = { local, sync: emptySync(), mappings: {}, link: null, tokens: {}, iconCache: {} }
   }
   store.loadState(doc.local)
-  let queue = Promise.resolve(), closing = false, syncQueued = null, activeTransport = null
+  let queue = Promise.resolve(), closing = false, syncQueued = null, activeTransport = null, syncing = false
   const serial = fn => { const result = queue.then(fn); queue = result.catch(() => {}); return result }
   const save = async () => { doc.local = clone(store.state); await storage.save(doc); changed() }
   const key = (kind, id) => `${kind}:${id}`
+  const notify = (name, value) => { try { hooks[name]?.(value) } catch { /* Hooks must never break sync. */ } }
+  const fetchRates = hooks.fetch || ((...args) => globalThis.fetch(...args))
+  // Online rates are fetched by the phone itself and kept outside the sync records, so a
+  // pull never wipes them. Custom currencies keep their manual rate.
+  function applyOnline(state) {
+    const online = doc.onlineRates
+    if (!online || online.base !== (doc.exchangeBase || 'CNY')) return
+    for (const [code, rate] of Object.entries(online.rates)) if (!state.currencies.some(c => c.code === code && c.is_custom)) state.rates[code] = rate
+    state.rates_updated_at = online.updated_at
+  }
+  const snapshot = () => ({ server: doc.link.server, tokens: { access_token: doc.tokens.access_token, refresh_token: doc.tokens.refresh_token }, epoch: doc.sync.epoch, cursor: doc.sync.cursor })
   function identity(kind, id) {
     if (id == null) return null
     return doc.mappings[key(kind, id)] ||= crypto.randomUUID()
@@ -107,6 +121,7 @@ export async function createLocal(store, storage, changed, transportFactory = cr
       } else if (record.kind === 'notification-config') state.config = data
     }
     if (doc.link) state.user.username = doc.link.username
+    applyOnline(state)
     store.loadState(state)
   }
   async function run() {
@@ -114,6 +129,7 @@ export async function createLocal(store, storage, changed, transportFactory = cr
     const previous = clone(doc)
     const transport = transportFactory(doc.link.server, doc.tokens)
     activeTransport = transport
+    syncing = true; changed()
     try {
       // Upload local bitmaps before persisting an immutable wire batch.
       for (const op of Object.values(doc.sync.pending)) if (!op.deleted && /^(data:image\/|\/preview-icons\/)/.test(op.data.icon || '') && !doc.sync.inflight?.some(i => i.id === op.id)) {
@@ -122,7 +138,11 @@ export async function createLocal(store, storage, changed, transportFactory = cr
         const result = await transport.request('/api/icons/upload', { method: 'POST', body: form })
         op.data.icon = result.url
       }
+      const outgoing = Object.keys(doc.sync.pending).length > 0 || doc.sync.inflight?.length > 0
       await synchronize(doc.sync, transport, async () => { project(); await save() })
+      // Pull this device's own uploads back so the saved cursor covers them; otherwise the
+      // background check would report them as new server changes.
+      if (outgoing) await synchronize(doc.sync, transport, async () => { project(); await save() })
       for (const record of Object.values(doc.sync.records)) if (!record.deleted && /^\/(static\/icons|api\/icons\/library)\//.test(record.data.icon || '') && doc.iconCache[record.id]?.source !== record.data.icon) {
         try {
           const blob = await transport.request('/api/sync/v1/icons/' + record.id, { asBlob: true })
@@ -132,17 +152,18 @@ export async function createLocal(store, storage, changed, transportFactory = cr
         } catch { /* Missing server files retain their source URL and retry next time. */ }
       }
       doc.error = ''; project(); await save()
+      notify('synced', snapshot())
     } catch (error) {
       if (error.name === 'AbortError') return
       // Persistent progress from successful pages remains valid even if a later request fails.
       doc.error = error.message
-      if ([401, 403].includes(error.status) || ['RESET_REQUIRED', 'SYNC_PROTOCOL_UNAVAILABLE'].includes(error.code)) doc.sync.enabled = false
+      if ([401, 403].includes(error.status) || ['RESET_REQUIRED', 'SYNC_PROTOCOL_UNAVAILABLE'].includes(error.code)) { doc.sync.enabled = false; notify('unlinked') }
       try { project(); await save() } catch { doc = previous; store.loadState(doc.local); changed(); throw error }
       throw error
-    } finally { activeTransport = null }
+    } finally { activeTransport = null; syncing = false; changed() }
   }
   const local = {
-    get status() { return { ...doc.sync, link: doc.link, error: doc.error, exchange_base: doc.exchangeBase || 'CNY' } },
+    get status() { return { ...doc.sync, syncing, link: doc.link, error: doc.error, exchange_base: doc.exchangeBase || 'CNY' } },
     request: (...args) => { activeTransport?.abort?.(); return serial(async () => {
       const previous = clone(doc), oldState = clone(store.state), before = collect()
       try { const result = await store.request(...args); rememberSettings(oldState); if (doc.link) changes(before); await save(); return result }
@@ -201,8 +222,26 @@ export async function createLocal(store, storage, changed, transportFactory = cr
       doc.sync.enabled = true; project(); await save(); await run()
     }),
     sync: () => syncQueued ||= serial(run).finally(() => { syncQueued = null }),
-    enable: enabled => serial(async () => { doc.sync.enabled = enabled; await save(); if (enabled) await run() }),
-    logout: () => serial(async () => { doc.sync.enabled = false; doc.tokens = {}; await save() }),
+    // maxAgeHours: skip the network when the cached online rates are still fresh enough.
+    refreshRates: ({ maxAgeHours } = {}) => serial(async () => {
+      const base = doc.exchangeBase || 'CNY', cached = doc.onlineRates
+      if (maxAgeHours && cached?.base === base && Date.now() - Date.parse(cached.updated_at) < maxAgeHours * 3600000) return { refreshed: false, updated: 0 }
+      let body
+      try {
+        const response = await fetchRates(RATES_URL + base, { signal: AbortSignal.timeout(15000), credentials: 'omit' })
+        if (!response.ok) throw new Error('HTTP ' + response.status)
+        body = await response.json()
+      } catch (error) { throw new Error('汇率获取失败，请检查网络后重试（' + error.message + '）') }
+      const rates = Object.fromEntries(Object.entries(body?.rates || {}).map(([code, rate]) => [code.toUpperCase(), Number(rate)]).filter(([, rate]) => Number.isFinite(rate) && rate > 0))
+      if (body?.result !== 'success' || !Object.keys(rates).length) throw new Error('汇率接口没有返回有效数据，请稍后再试')
+      doc.onlineRates = { base, updated_at: new Date().toISOString(), rates }
+      if (doc.link) project()
+      else { const state = clone(store.state); applyOnline(state); store.loadState(state) }
+      await save()
+      return { refreshed: true, updated: Object.keys(rates).length }
+    }),
+    enable: enabled => serial(async () => { doc.sync.enabled = enabled; await save(); if (enabled) await run(); else notify('unlinked') }),
+    logout: () => serial(async () => { doc.sync.enabled = false; doc.tokens = {}; await save(); notify('unlinked') }),
     resolve: (id, choice) => serial(async () => {
       if (choice === 'local' && doc.sync.conflicts[id]?.error?.startsWith('CURRENCY_CODE_COLLISION')) throw new Error('同一服务器不能有两个相同币种代码。请另建新代码并修改相关订阅后再采用网页版本；当前本地版本仍已保留。')
       resolveConflict(doc.sync, id, choice); project(); await save(); await run()

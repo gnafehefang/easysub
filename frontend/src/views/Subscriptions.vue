@@ -1,5 +1,5 @@
 <template>
-  <div class="subs">
+  <div class="subs" :class="{ 'app-compact-subs': androidPreview }">
     <header class="page-head">
       <div>
         <h1>{{ t('nav.subscriptions') }}</h1>
@@ -9,20 +9,22 @@
           <span v-if="!lateN && !soonN && subs.length" class="lede-ok">{{ t('dashboard.summaryClear') }}</span>
         </p>
       </div>
-      <button class="btn" @click="openNew"><span class="i" v-html="icon('plus')"></span>{{ t('sub.add') }}</button>
+      <button v-if="!androidPreview" class="btn" @click="openNew"><span class="i" v-html="icon('plus')"></span>{{ t('sub.add') }}</button>
     </header>
 
+    <button v-if="androidPreview" class="app-add-fab btn" :aria-label="t('sub.add')" @click="openNew"><span aria-hidden="true" v-html="icon('plus')"></span></button>
     <div class="toolbar">
       <div class="seg">
         <button :class="{ on: filter === '' }" :aria-pressed="filter === ''" @click="setFilter('')">{{ t('sub.filterAll') }}</button>
         <button :class="{ on: filter === 'recurring' }" :aria-pressed="filter === 'recurring'" @click="setFilter('recurring')">{{ t('sub.filterRecurring') }}</button>
         <button :class="{ on: filter === 'one_time' }" :aria-pressed="filter === 'one_time'" @click="setFilter('one_time')">{{ t('sub.filterOneTime') }}</button>
       </div>
+      <button v-if="androidPreview" class="btn ghost app-tools-toggle" :aria-label="t('nav.more')" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen"><span class="i" aria-hidden="true" v-html="icon('more')"></span></button>
       <label class="search">
         <span class="i" v-html="icon('search')"></span>
         <input v-model="search" type="search" :placeholder="t('sub.searchPh')" :aria-label="t('sub.searchPh')" />
       </label>
-      <div class="tb-right">
+      <div v-show="!androidPreview || toolsOpen" class="tb-right">
         <button class="btn ghost sm" :class="{ on: manage === 'sort' }" :aria-pressed="manage === 'sort'"
                 :disabled="!subs.length" @click="setManage('sort')">
           <span class="i" v-html="icon('grip')"></span>{{ t('sub.sortMode') }}</button>
@@ -39,12 +41,19 @@
       <span class="i" v-html="icon('grip')"></span>{{ t('sub.sortHint') }}</p>
     <p v-else class="drag-hint muted"><span class="i" v-html="icon('grip')"></span>{{ t('sub.dragHint') }}</p>
 
-    <div v-if="!subs.length" class="card empty">
+    <p v-if="!subs.length && listLoading" class="muted" role="status">{{ t('common.loading') }}</p>
+    <div v-else-if="!subs.length && listError" class="card empty">
+      <p class="err" role="alert">{{ t('sub.listLoadFailed') }}</p>
+      <button class="btn" @click="load">{{ t('common.retry') }}</button>
+    </div>
+    <div v-else-if="!subs.length" class="card empty">
       <span v-html="icon('subscriptions')"></span>
       <b>{{ t('dashboard.none') }}</b>
       <button class="btn" style="margin-top:12px" @click="openNew"><span class="i" v-html="icon('plus')"></span>{{ t('sub.add') }}</button>
     </div>
 
+    <MobileSubscriptionList v-if="androidPreview && !manage" :subscriptions="compactSubs" @renew="askRenew" @edit="openEdit" />
+    <template v-if="!androidPreview || manage">
     <!-- 按分类分组 -->
     <section v-for="(g, gi) in grouped" :key="g.key" class="cat-group"
          :class="{ 'drop-cat': dragOverCat === g.key }"
@@ -55,7 +64,7 @@
          @drop="onCatDrop(g.key)">
       <div class="cat-head">
         <span class="grip" v-html="icon('grip')"></span>
-        <span class="cat-ico" v-if="g.icon">{{ g.icon }}</span>
+        <span class="cat-ico" v-if="g.icon"><span v-if="androidPreview && categoryIconName(g.icon)" class="category-bitmap" v-html="icon(categoryIconName(g.icon))"></span><template v-else>{{ g.icon }}</template></span>
         <h2 class="cat-name">{{ g.name }}</h2>
         <span class="tag num">{{ g.items.length }}</span>
         <span class="cat-line"></span>
@@ -135,6 +144,7 @@
         </article>
       </div>
     </section>
+    </template>
 
     <!-- 多选模式：批量操作条 -->
     <div v-if="manage === 'select'" class="bulk-bar" role="toolbar" :aria-label="t('sub.selectMode')">
@@ -186,20 +196,21 @@
     <!-- 删除确认（需验证密码；单个 / 批量） -->
     <BaseModal v-if="delTarget || delBulk" style="width:420px" @close="closeDelete" v-slot="{ titleId }">
         <h3 :id="titleId">{{ t('sub.deleteTitle') }}</h3>
-        <p id="del-tip" style="font-size:14px;line-height:1.6">{{ androidPreview ? t('sync.deleteConfirmation', { count: delBulk ? selected.size : 1 }) : delBulk
+        <p id="del-tip" style="font-size:14px;line-height:1.6">{{ androidPreview ? t('mobile.deleteHint') : delBulk
           ? t('sub.bulkDeleteTip', { n: selected.size })
           : t('sub.deletePwdTip', { name: delTarget.name }) }}</p>
-        <input v-model="delPwd" :type="androidPreview ? 'text' : 'password'" :autocomplete="androidPreview ? 'off' : 'current-password'" :aria-label="t(androidPreview ? 'sync.confirmationText' : 'sub.pwdPh')"
+        <ul v-if="androidPreview" class="app-delete-identities"><li v-for="s in deleteRows" :key="s.id"><strong>{{ s.name }}</strong><span>{{ s.remark || s.plan }}</span><span>{{ Number(s.amount).toFixed(2) }} {{ s.currency }}</span></li></ul>
+        <input v-else v-model="delPwd" :type="androidPreview ? 'text' : 'password'" :autocomplete="androidPreview ? 'off' : 'current-password'" :aria-label="t(androidPreview ? 'sync.confirmationText' : 'sub.pwdPh')"
                aria-describedby="del-tip" :placeholder="androidPreview ? 'preview' : t('sub.pwdPh')" @keyup.enter="confirmDelete" />
         <p v-if="delErr" class="err" role="alert">{{ delErr }}</p>
         <div class="row" style="justify-content:flex-end;margin-top:16px">
-          <button class="btn ghost" @click="closeDelete">{{ t('sub.cancel') }}</button>
-          <button class="btn danger" :disabled="deleting || !delPwd" @click="confirmDelete">{{ t('sub.delete') }}</button>
+          <button v-if="!androidPreview" class="btn ghost" @click="closeDelete">{{ t('sub.cancel') }}</button>
+          <button class="btn danger" :disabled="deleting || (!androidPreview && !delPwd)" @click="confirmDelete">{{ t('sub.delete') }}</button>
         </div>
     </BaseModal>
 
     <!-- 添加/编辑订阅 -->
-    <BaseModal v-if="showForm" :page="!!androidPreview" :heading="androidPreview ? (form.id ? t('sub.edit') : t('sub.add')) : undefined" :submit-label="androidPreview ? t('sub.save') : undefined" :busy="saving" @submit="save" @close="closeForm" v-slot="{ titleId }">
+    <BaseModal v-if="showForm" :page="!!androidPreview" :heading="androidPreview ? (form.id ? t('sub.edit') : t('sub.add')) : undefined" :submit-label="androidPreview ? t('sub.save') : undefined" :busy="saving || formOptionsLoading" @submit="save" @close="closeForm" v-slot="{ titleId }">
         <h3 v-if="!androidPreview" :id="titleId">{{ form.id ? t('sub.edit') : t('sub.add') }}</h3>
 
         <div class="block">
@@ -212,8 +223,8 @@
               <label for="sf-name">{{ t('sub.name') }}</label>
               <input id="sf-name" v-model="form.name" @input="onNameInput" @keydown.esc="closeSuggest" autocomplete="off" />
               <div v-if="suggestions.length" class="suggest">
-                <button v-for="s in suggestions" :key="s.slug" type="button" class="suggest-i" @click="pickService(s)">
-                  <img :src="s.icon" alt="" class="ico" /> {{ s.name }}
+                <button v-for="s in suggestions" :key="s.slug" type="button" class="suggest-i" :disabled="categoriesLoading" @click="pickService(s)">
+                  <img :src="s.icon" alt="" class="ico" loading="lazy" decoding="async" /> {{ s.name }}
                 </button>
               </div>
             </div>
@@ -240,7 +251,7 @@
 
           <button class="btn ghost sm browse-btn" @click="openBrowser"><span class="i" v-html="icon('library')"></span>{{ t('sub.browse') }}</button>
 
-          <details class="icon-lib">
+          <details class="icon-lib" @toggle="onIconDetailsToggle">
             <summary>{{ t('sub.icon') }} — {{ t('sub.iconLibrary') }} / URL / {{ t('sub.uploadIcon') }}</summary>
             <input v-model="form.icon" :aria-label="t('sub.icon')" placeholder="emoji / /static/... / https://..." style="margin:8px 0" />
             <div class="row" style="margin-bottom:8px">
@@ -250,10 +261,15 @@
                 <input type="file" accept="image/*" hidden @change="uploadIcon" />
               </label>
             </div>
-            <div class="lib-grid">
+            <p v-if="iconLibraryState === 'loading'" class="muted" role="status">{{ t('common.loading') }}</p>
+            <div v-else-if="iconLibraryState === 'error'">
+              <p class="err" role="alert">{{ t('sub.iconLoadFailed') }}</p>
+              <button class="btn ghost sm" @click="loadIconLibrary">{{ t('common.retry') }}</button>
+            </div>
+            <div v-else class="lib-grid">
               <button v-for="it in iconLib" :key="it.slug" type="button" class="lib-ico" :title="it.name"
                       :aria-label="it.name" :aria-pressed="form.icon === it.icon" @click="form.icon = it.icon">
-                <img :src="it.icon" alt="" loading="lazy" />
+                <img :src="it.icon" alt="" loading="lazy" decoding="async" />
               </button>
             </div>
           </details>
@@ -269,7 +285,7 @@
             <div style="flex:1">
               <label for="sf-currency">{{ t('sub.currency') }}</label>
               <select id="sf-currency" v-model="form.currency">
-                <option v-for="c in currencies" :key="c.code" :value="c.code">{{ c.code }} {{ c.symbol }}</option>
+                <option v-for="c in currencies" :key="c.code" :value="c.code">{{ androidPreview ? currencyName(c, locale) : c.code + ' ' + c.symbol }}</option>
               </select>
             </div>
           </div>
@@ -353,7 +369,7 @@
               <label for="sf-pay">{{ t('sub.payment') }}</label>
               <select id="sf-pay" v-model="form.payment_method_id">
                 <option :value="null">—</option>
-                <option v-for="p in methods" :key="p.id" :value="p.id">{{ p.icon }} {{ p.name }}</option>
+                <option v-for="p in methods" :key="p.id" :value="p.id">{{ p.icon }} {{ androidPreview ? paymentName(p, locale) : p.name }}</option>
               </select>
             </div>
           </div>
@@ -402,7 +418,7 @@
         <p v-if="formErr" ref="formErrEl" class="err" role="alert" tabindex="-1">{{ formErr }}</p>
         <div class="row" style="justify-content:flex-end;margin-top:16px">
           <button class="btn ghost" @click="closeForm">{{ t('sub.cancel') }}</button>
-          <button class="btn" :disabled="saving" @click="save">{{ t('sub.save') }}</button>
+          <button class="btn" :disabled="saving || formOptionsLoading" @click="save">{{ t('sub.save') }}</button>
         </div>
     </BaseModal>
 
@@ -417,12 +433,17 @@
         <div v-for="g in groupedLib" :key="g.key" class="lib-group">
           <div class="lib-group-t">{{ g.label }}</div>
           <div class="svc-grid">
-            <button v-for="s in g.items" :key="s.slug" class="svc" @click="pickFromBrowser(s)">
-              <img :src="s.icon" alt="" class="svc-ico" /> <span>{{ s.name }}</span>
+            <button v-for="s in g.items" :key="s.slug" class="svc" :disabled="categoriesLoading" @click="pickFromBrowser(s)">
+              <img :src="s.icon" alt="" class="svc-ico" loading="lazy" decoding="async" /> <span>{{ s.name }}</span>
             </button>
           </div>
         </div>
-        <p v-if="!groupedLib.length" class="muted">{{ t('reports.empty') }}</p>
+        <p v-if="iconLibraryState === 'loading'" class="muted" role="status">{{ t('common.loading') }}</p>
+        <div v-else-if="iconLibraryState === 'error'">
+          <p class="err" role="alert">{{ t('sub.iconLoadFailed') }}</p>
+          <button class="btn ghost sm" @click="loadIconLibrary">{{ t('common.retry') }}</button>
+        </div>
+        <p v-else-if="!groupedLib.length" class="muted">{{ t('reports.empty') }}</p>
     </BaseModal>
 
     <div class="toast-wrap" role="status" aria-live="polite">
@@ -433,17 +454,21 @@
 </template>
 
 <script setup>
-import { computed, inject, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { addCycle, todayYMD } from '../billing-date.js'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
 import { useAuth } from '../stores/auth'
 import { icon } from '../icons'
+import { categoryIconName } from '../android-preview/bitmap-renderer.js'
 import { daysLeft, isImg, lifeBar, statusOf } from '../lifeline'
 import SubIcon from '../components/SubIcon.vue'
+import MobileSubscriptionList from '../android-preview/MobileSubscriptionList.vue'
+import { paymentName, currencyName } from '../android-preview/display-names.js'
 import BaseModal from '../components/BaseModal.vue'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const auth = useAuth()
 const subs = ref([])
 const currencies = ref([])
@@ -451,9 +476,21 @@ const categories = ref([])
 const methods = ref([])
 const bundles = ref([])
 const iconLib = ref([])
+const iconLibraryState = ref('idle')
+const formOptionsLoading = ref(true)
+const categoriesLoading = ref(true)
+const listLoading = ref(true)
+const listError = ref(false)
+const pageRequest = new AbortController()
+let listRequest
+onBeforeUnmount(() => {
+  pageRequest.abort()
+  listRequest?.abort()
+})
 const filter = ref('')
 const showForm = ref(false)
 const androidPreview = inject('preview', null)
+const previewRevision = inject('previewRevision', null)
 const route = useRoute()
 let initialForm = ''
 function confirmFormExit() {
@@ -471,7 +508,13 @@ const iconUrl = ref('')
 const bundleMode = ref('none')
 const newBundleName = ref('')
 function formSnapshot() { return JSON.stringify({ form: form.value, bundleMode: bundleMode.value, newBundleName: newBundleName.value, newMember: newMember.value, iconUrl: iconUrl.value }) }
-const suggestions = ref([])
+const suggesting = ref(false)
+const suggestions = computed(() => {
+  const q = (form.value.name || '').toLowerCase().trim()
+  return suggesting.value && q
+    ? iconLib.value.filter((s) => s.name.toLowerCase().includes(q)).slice(0, 6)
+    : []
+})
 
 const showBrowser = ref(false)
 const browserQ = ref('')
@@ -482,6 +525,7 @@ const renewMode = ref('today')
 const renewing = ref(false)
 
 const delTarget = ref(null)
+const deleteRows = computed(() => delBulk.value ? subs.value.filter(s=>selected.has(s.id)) : delTarget.value ? [delTarget.value] : [])
 const delBulk = ref(false)
 const delPwd = ref('')
 const delErr = ref('')
@@ -489,6 +533,8 @@ const deleting = ref(false)
 
 // 管理模式：'' 常规 | 'sort' 按钮排序（键盘 / 触屏可用） | 'select' 多选批量操作
 const manage = ref('')
+const toolsOpen = ref(false)
+const compactSubs = computed(() => grouped.value.flatMap(group => group.items))
 const selected = reactive(new Set())
 const bulkBusy = ref(false)
 
@@ -502,7 +548,7 @@ function toast(msg, type = 'ok') {
 
 function payName(s) {
   const p = methods.value.find((x) => x.id === s.payment_method_id)
-  return p ? `${p.icon || ''} ${p.name}`.trim() : ''
+  return p ? `${p.icon || ''} ${androidPreview ? paymentName(p,locale.value) : p.name}`.trim() : ''
 }
 function cycleText(s) {
   const n = s.cycle_count > 1 ? s.cycle_count + ' ' : ''
@@ -522,32 +568,12 @@ const lateN = computed(() => subs.value.filter((s) => statusOf(s) === 'late').le
 const soonN = computed(() => subs.value.filter((s) => statusOf(s) === 'soon').length)
 
 /* ---------- 客户端续费日计算（与后端 billing.add_cycle 对齐） ---------- */
-function addMonths(d, months) {
-  const base = new Date(d)
-  const day = base.getDate()
-  const target = new Date(base.getFullYear(), base.getMonth() + months, 1)
-  const dim = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
-  target.setDate(Math.min(day, dim))
-  return target
-}
-function addCycle(dateStr, cycle, count) {
-  const n = Math.max(1, count || 1)
-  const d = new Date(dateStr)
-  if (cycle === 'day') { d.setDate(d.getDate() + n); return d }
-  if (cycle === 'week') { d.setDate(d.getDate() + n * 7); return d }
-  if (cycle === 'year') return addMonths(d, n * 12)
-  return addMonths(d, n)
-}
-function toISO(d) {
-  const x = new Date(d)
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
-}
 
 function blank() {
   return {
     id: null, name: '', plan: '', icon: '', amount: 0, currency: 'CNY',
     category_id: null, payment_method_id: null, bundle_id: null, billing_type: 'recurring',
-    cycle: 'month', cycle_count: 1, start_date: new Date().toISOString().slice(0, 10),
+    cycle: 'month', cycle_count: 1, start_date: todayYMD(),
     next_renewal_date: '', end_date: null, url: '', notes: '', remark: '', ipv4: '', ipv6: '',
     remind_days_before: '7,6,5,4,3,2,1', auto_renew: true, is_active: true,
     show_in_calendar: true, family_members: [],
@@ -559,7 +585,7 @@ let suppressAuto = false
 function recomputeNext() {
   if (form.value.billing_type !== 'recurring') { form.value.next_renewal_date = ''; return }
   if (form.value.start_date) {
-    form.value.next_renewal_date = toISO(addCycle(form.value.start_date, form.value.cycle, form.value.cycle_count))
+    form.value.next_renewal_date = addCycle(form.value.start_date, form.value.cycle, form.value.cycle_count)
   }
 }
 watch(
@@ -570,7 +596,7 @@ watch(
 /* ---------- 分组与拖拽排序 ---------- */
 // orderMap: { catKey: [subId, ...] } ; catOrder: [catKey, ...]
 const orderMap = reactive({})
-const catOrder = ref([])
+const manualCatOrder = ref(null)
 const NONE = 'none'
 
 function catKeyOf(s) { return s.category_id == null ? NONE : String(s.category_id) }
@@ -591,6 +617,11 @@ function rebuild() {
     byCat[k].sort((a, b) => (a.sort - b.sort) || (a.id - b.id))
     orderMap[k] = byCat[k].map((s) => s.id)
   }
+  manualCatOrder.value = null
+}
+
+const catOrder = computed(() => {
+  if (manualCatOrder.value) return manualCatOrder.value
   // 分类顺序：用户保存的顺序 → 其余出现的分类 → 未分类置底
   const present = new Set(Object.keys(orderMap))
   const saved = (auth.user?.category_order || []).map(String)
@@ -604,13 +635,15 @@ function rebuild() {
     })
   order.push(...rest)
   if (present.has(NONE)) order.push(NONE)
-  catOrder.value = order
-}
+  return order
+})
 
 const search = ref('')
 const grouped = computed(() => {
+  if (previewRevision) previewRevision.value
+  const hidden = androidPreview?.deletions.hiddenIds
   const q = search.value.trim().toLowerCase()
-  const match = (s) => !q || [s.name, s.plan, s.remark, s.url].some((v) => (v || '').toLowerCase().includes(q))
+  const match = (s) => !hidden?.has(s.id) && (!q || [s.name, s.plan, s.remark, s.url].some((v) => (v || '').toLowerCase().includes(q)))
   return catOrder.value
     .filter((k) => orderMap[k] && orderMap[k].length)
     .map((k) => {
@@ -646,7 +679,7 @@ async function onCatDrop(key) {
   saveCatOrder(arr)
 }
 async function saveCatOrder(arr) {
-  catOrder.value = arr
+  manualCatOrder.value = arr
   // 持久化（只保存真实分类 id，未分类不存）
   const ids = arr.filter((k) => k !== NONE).map(Number)
   try { await auth.updateMe({ category_order: ids }) } catch { /* ignore */ }
@@ -719,19 +752,37 @@ async function onCardDrop(catKey, id) {
 }
 
 async function load() {
+  if (pageRequest.signal.aborted) return false
+  listRequest?.abort()
+  listRequest = new AbortController()
+  const { signal } = listRequest
   const params = filter.value ? { billing_type: filter.value } : {}
-  const { data } = await api.get('/api/subscriptions', { params })
-  subs.value = data
-  rebuild()
-  // 已删除或被筛选掉的订阅不再保留选中
-  const ids = new Set(data.map((s) => s.id))
-  for (const id of [...selected]) if (!ids.has(id)) selected.delete(id)
+  listLoading.value = true
+  listError.value = false
+  try {
+    const { data } = await api.get('/api/subscriptions', { params, signal })
+    if (signal.aborted) return false
+    subs.value = data
+    rebuild()
+    // 已删除或被筛选掉的订阅不再保留选中
+    const ids = new Set(data.map((s) => s.id))
+    for (const id of selected) if (!ids.has(id)) selected.delete(id)
+    return true
+  } catch {
+    if (!signal.aborted) {
+      listError.value = true
+      if (subs.value.length) toast(t('sub.listLoadFailed'), 'err')
+    }
+    return false
+  } finally {
+    if (!signal.aborted) listLoading.value = false
+  }
 }
 function setFilter(f) { filter.value = f; load() }
 
 function openNew() {
   form.value = blank(); formErr.value = ''; bundleMode.value = 'none'
-  newBundleName.value = ''; suggestions.value = []; showForm.value = true
+  newBundleName.value = ''; suggesting.value = false; showForm.value = true
   newMember.value = ''; iconUrl.value = ''
   recomputeNext()
   initialForm = formSnapshot()
@@ -739,7 +790,7 @@ function openNew() {
 function openEdit(s) {
   suppressAuto = true
   form.value = { ...s, next_renewal_date: s.next_renewal_date || '', family_members: [...(s.family_members || [])] }
-  formErr.value = ''; suggestions.value = []
+  formErr.value = ''; suggesting.value = false
   bundleMode.value = s.bundle_id ? 'join' : 'none'
   newBundleName.value = ''
   newMember.value = ''; iconUrl.value = ''
@@ -749,9 +800,8 @@ function openEdit(s) {
 }
 
 function onNameInput() {
-  const q = (form.value.name || '').toLowerCase().trim()
-  suggestions.value = q.length < 1 ? []
-    : iconLib.value.filter((s) => s.name.toLowerCase().includes(q)).slice(0, 6)
+  suggesting.value = !!form.value.name.trim()
+  if (suggesting.value) loadIconLibrary()
 }
 // 服务库分类 key -> 在用户分类名中查找的关键字
 const CAT_KEYWORDS = {
@@ -780,16 +830,36 @@ function pickService(s) {
     const cid = findCategoryByKey(s.category)
     if (cid) form.value.category_id = cid
   }
-  suggestions.value = []
+  suggesting.value = false
 }
-// 联想列表打开时，Esc 只关列表，不关整个弹窗
+// 联想加载中或已显示时，Esc 只取消联想
 function closeSuggest(e) {
-  if (!suggestions.value.length) return
+  if (!suggestions.value.length && !(suggesting.value && iconLibraryState.value === 'loading')) return
   e.stopPropagation()
-  suggestions.value = []
+  suggesting.value = false
 }
 
-function openBrowser() { browserQ.value = ''; showBrowser.value = true }
+async function loadIconLibrary() {
+  const { signal } = pageRequest
+  if (signal.aborted || iconLibraryState.value === 'loading' || iconLibraryState.value === 'ready') return
+  iconLibraryState.value = 'loading'
+  try {
+    const { data } = await api.get('/api/icons/library', { signal })
+    if (signal.aborted) return
+    iconLib.value = data
+    iconLibraryState.value = 'ready'
+  } catch {
+    if (!signal.aborted) iconLibraryState.value = 'error'
+  }
+}
+function onIconDetailsToggle(e) {
+  if (e.currentTarget.open) loadIconLibrary()
+}
+function openBrowser() {
+  browserQ.value = ''
+  showBrowser.value = true
+  loadIconLibrary()
+}
 const groupedLib = computed(() => {
   const q = browserQ.value.toLowerCase().trim()
   const groups = new Map()
@@ -848,7 +918,7 @@ async function importCsv(e) {
 }
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || formOptionsLoading.value) return
   saving.value = true
   formErr.value = ''
   try {
@@ -883,12 +953,12 @@ async function save() {
 function askRenew(s) { renewTarget.value = s; renewBulk.value = false; renewMode.value = 'today' }
 function closeRenew() { renewTarget.value = null; renewBulk.value = false }
 const previewToday = computed(() =>
-  renewTarget.value ? toISO(addCycle(new Date(), renewTarget.value.cycle, renewTarget.value.cycle_count)) : ''
+  renewTarget.value ? addCycle(todayYMD(), renewTarget.value.cycle, renewTarget.value.cycle_count) : ''
 )
 const previewDue = computed(() => {
   if (!renewTarget.value) return ''
-  const base = renewTarget.value.next_renewal_date ? new Date(renewTarget.value.next_renewal_date) : new Date()
-  return toISO(addCycle(base, renewTarget.value.cycle, renewTarget.value.cycle_count))
+  const base = renewTarget.value.next_renewal_date || todayYMD()
+  return addCycle(base, renewTarget.value.cycle, renewTarget.value.cycle_count, renewTarget.value.billing_anchor_day)
 })
 async function confirmRenew() {
   if (renewBulk.value) return confirmBulkRenew()
@@ -909,6 +979,12 @@ async function confirmRenew() {
 function askDelete(s) { delTarget.value = s; delBulk.value = false; delPwd.value = ''; delErr.value = '' }
 function closeDelete() { delTarget.value = null; delBulk.value = false }
 async function confirmDelete() {
+  if (androidPreview) {
+    if (deleting.value || !deleteRows.value.length) return
+    androidPreview.deletions.stage(deleteRows.value)
+    for (const s of deleteRows.value) selected.delete(s.id)
+    closeDelete();return
+  }
   if (delBulk.value) return confirmBulkDelete()
   if (!delTarget.value || deleting.value || !delPwd.value) return
   deleting.value = true
@@ -997,24 +1073,33 @@ async function confirmBulkDelete() {
   }
 }
 
-onMounted(async () => {
-  const [c, cat, m, b, lib] = await Promise.all([
-    api.get('/api/currencies'),
-    api.get('/api/categories'),
-    api.get('/api/payment-methods'),
-    api.get('/api/bundles'),
-    api.get('/api/icons/library')
+async function loadOptions(path, options) {
+  const { signal } = pageRequest
+  try {
+    const { data } = await api.get(path, { signal })
+    if (!signal.aborted) options.value = data
+  } catch { /* Other options and the subscription list can still be used. */ }
+}
+async function loadFormOptions() {
+  await Promise.all([
+    loadOptions('/api/currencies', currencies),
+    loadOptions('/api/categories', categories).then(() => {
+      if (!pageRequest.signal.aborted) categoriesLoading.value = false
+    }),
+    loadOptions('/api/payment-methods', methods),
+    loadOptions('/api/bundles', bundles)
   ])
-  currencies.value = c.data
-  categories.value = cat.data
-  methods.value = m.data
-  bundles.value = b.data
-  iconLib.value = lib.data
-  await load()
-  if (androidPreview) {
-    const target = subs.value.find(s => s.id === Number(route.query.edit || route.query.renew))
+  if (!pageRequest.signal.aborted) formOptionsLoading.value = false
+}
+
+onMounted(async () => {
+  const list = load()
+  loadFormOptions()
+  if (await list && androidPreview && !pageRequest.signal.aborted) {
+    const target = subs.value.find(s => s.id === Number(route.query.edit || route.query.renew || route.query.delete))
     if (target && route.query.edit) openEdit(target)
     else if (target && route.query.renew) askRenew(target)
+    else if (target && route.query.delete) askDelete(target)
   }
 })
 </script>

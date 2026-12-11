@@ -1,19 +1,40 @@
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from typing import Annotated, Literal
+from pydantic import BaseModel, Field, RootModel, field_validator, model_validator
 
 from app import bootstrap, database, migrate
 from app.seed import seed_all
+from app.secrets_store import rotate_legacy_secrets_safely
 from app.services import scheduler
 
 router = APIRouter(prefix="/api/setup", tags=["setup"])
 
 
-class DBConfig(BaseModel):
+class MySQLConfig(BaseModel):
+    engine: Literal["mysql"] = "mysql"
     host: str
     port: int = 3306
     user: str
     password: str = ""
     database: str
+
+
+class SQLiteConfig(BaseModel):
+    engine: Literal["sqlite"]
+    path: str = "data/easysub.db"
+
+    @field_validator("path")
+    @classmethod
+    def safe_path(cls, value):
+        bootstrap.sqlite_path(value)
+        return value
+
+
+class DBConfig(RootModel[Annotated[SQLiteConfig | MySQLConfig, Field(discriminator="engine")]]):
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_mysql(cls, value):
+        return {"engine": "mysql", **value} if isinstance(value, dict) else value
 
 
 def _initialize(cfg: dict) -> None:
@@ -24,6 +45,7 @@ def _initialize(cfg: dict) -> None:
     db = database.SessionLocal()
     try:
         seed_all(db)
+        rotate_legacy_secrets_safely(db)
     finally:
         db.close()
     scheduler.start_scheduler()
@@ -43,6 +65,8 @@ def status():
 
 @router.post("/test")
 def test(cfg: DBConfig):
+    if database.is_configured():
+        raise HTTPException(400, "系统已完成数据库配置")
     ok, msg = bootstrap.test_connection(cfg.model_dump())
     if not ok:
         raise HTTPException(400, f"连接失败：{msg}")

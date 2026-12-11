@@ -3,7 +3,8 @@ import { createI18n } from 'vue-i18n'
 const zh = {
   app: { title: '省心订阅 EasySub', tagline: '订阅 / 续费 / 保号，一个都不漏' },
   setup: {
-    title: '数据库安装向导', subtitle: '首次使用，请配置 MySQL 数据库连接',
+    engine: '数据库类型', sqlite: 'SQLite（推荐，免安装，适合个人和家庭）', mysql: 'MySQL（已有 MySQL 或多实例）',
+    title: '数据库安装向导', subtitle: '首次使用，请选择数据库类型',
     host: '主机地址', port: '端口', user: '用户名', password: '密码', database: '数据库名',
     test: '测试连接', save: '保存并初始化', testing: '测试中...', saving: '初始化中...',
     testOk: '连接成功', testFail: '连接失败', tip: '提示：若数据库也在 Docker Compose 内，主机填服务名（如 db）；否则填 NAS 局域网 IP。',
@@ -114,6 +115,7 @@ const zh = {
     bundleNone: '不使用捆绑包', bundleJoin: '加入已有捆绑包', bundleCreate: '创建捆绑包', bundleName: '捆绑包名称',
     showInCalendar: '在日历中显示', website: '官方网站',
     browse: '按分类浏览', browseTitle: '选择服务', searchPh: '搜索服务名…', pickHint: '点击下方服务快速填入名称、图标与官网',
+    listLoadFailed: '订阅列表加载失败', iconLoadFailed: '图标库加载失败',
     secTrialCard: '试用 / 付款卡', trialEnd: '试用结束日', cancelBy: '取消截止日', cardLast4: '卡尾号', cardExpiry: '卡有效期 (MM/YY)',
     csvImported: '已导入 {n} 个订阅', perMember: '人均', trialTag: '试用', cancelTag: '待取消', cardTag: '卡',
     renewTitle: '确认续费', renewMsg: '为「{name}」选择续费方式：',
@@ -182,7 +184,7 @@ const zh = {
     digest: '每周汇总推送', over: '已超预算', budgetLeft: '预算剩余'
   },
   wk: { mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六', sun: '周日' },
-  sec: { revoke: '吊销',
+  sec: { defaultPasswordWarning: '你的账号仍在使用默认密码，请立即点击此处修改密码。', revoke: '吊销',
     title: '安全', twofa: '两步验证 (2FA)', on: '已开启', off: '未开启', enable: '开启', disable: '关闭',
     confirmEnable: '确认开启', scanTip: '用 Google Authenticator / 1Password 等扫码，或手动输入密钥：',
     enabledOk: '两步验证已开启', disabledOk: '两步验证已关闭', enterPwd: '请输入登录密码以关闭两步验证',
@@ -194,13 +196,14 @@ const zh = {
     howto: '升级方式（数据不丢，自动迁移）：', view: '查看更新内容', banner: '发现新版本 v{v}，前往设置查看升级方式',
     backupTip: '升级前建议先在「数据备份」导出一份。'
   },
-  common: { loading: '加载中...', save: '保存', actions: '操作', status: '状态', date: '日期', confirm: '确认', cancel: '取消', close: '关闭' }
+  common: { loading: '加载中...', retry: '重试', save: '保存', actions: '操作', status: '状态', date: '日期', confirm: '确认', cancel: '取消', close: '关闭' }
 }
 
 const en = {
   app: { title: 'EasySub', tagline: 'Never miss a renewal again' },
   setup: {
-    title: 'Database Setup', subtitle: 'First run — configure your MySQL connection',
+    engine: '数据库类型', sqlite: 'SQLite（推荐，免安装，适合个人和家庭）', mysql: 'MySQL（已有 MySQL 或多实例）',
+    title: 'Database Setup', subtitle: '首次使用，请选择数据库类型',
     host: 'Host', port: 'Port', user: 'User', password: 'Password', database: 'Database',
     test: 'Test connection', save: 'Save & initialize', testing: 'Testing...', saving: 'Initializing...',
     testOk: 'Connected', testFail: 'Connection failed', tip: 'Tip: if MySQL runs in the same Compose, use the service name (e.g. db) as host; otherwise use the NAS LAN IP.',
@@ -310,6 +313,7 @@ const en = {
     bundleNone: 'No bundle', bundleJoin: 'Join existing bundle', bundleCreate: 'Create bundle', bundleName: 'Bundle name',
     showInCalendar: 'Show in calendar', website: 'Website',
     browse: 'Browse by category', browseTitle: 'Pick a service', searchPh: 'Search services…', pickHint: 'Click a service to fill name, icon and website',
+    listLoadFailed: 'Could not load subscriptions', iconLoadFailed: 'Could not load the icon library',
     secTrialCard: 'Trial / Card', trialEnd: 'Trial ends', cancelBy: 'Cancel by', cardLast4: 'Card last 4', cardExpiry: 'Card expiry (MM/YY)',
     csvImported: 'Imported {n} subscriptions', perMember: 'per person', trialTag: 'trial', cancelTag: 'cancel', cardTag: 'card',
     renewTitle: 'Confirm renewal', renewMsg: 'Choose how to renew "{name}":',
@@ -378,7 +382,7 @@ const en = {
     digest: 'Weekly digest', over: 'Over budget', budgetLeft: 'Budget left'
   },
   wk: { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' },
-  sec: { revoke: 'Revoke',
+  sec: { defaultPasswordWarning: 'Your account still uses the default password. Click here to change it now.', revoke: 'Revoke',
     title: 'Security', twofa: 'Two-factor (2FA)', on: 'enabled', off: 'off', enable: 'Enable', disable: 'Disable',
     confirmEnable: 'Confirm', scanTip: 'Scan with Google Authenticator / 1Password, or enter the key manually:',
     enabledOk: '2FA enabled', disabledOk: '2FA disabled', enterPwd: 'Enter your password to disable 2FA',
@@ -390,13 +394,14 @@ const en = {
     howto: 'How to upgrade (data preserved, auto-migrated):', view: 'View changes', banner: 'New version v{v} available — see Settings to upgrade',
     backupTip: 'Export a backup from Data backup before upgrading.'
   },
-  common: { loading: 'Loading...', save: 'Save', actions: 'Actions', status: 'Status', date: 'Date', confirm: 'Confirm', cancel: 'Cancel', close: 'Close' }
+  common: { loading: 'Loading...', retry: 'Retry', save: 'Save', actions: 'Actions', status: 'Status', date: 'Date', confirm: 'Confirm', cancel: 'Cancel', close: 'Close' }
 }
 
 const ru = {
   app: { title: 'EasySub', tagline: 'Не пропустите ни одного продления' },
   setup: {
-    title: 'Настройка базы данных', subtitle: 'Первый запуск — укажите подключение MySQL',
+    engine: '数据库类型', sqlite: 'SQLite（推荐，免安装，适合个人和家庭）', mysql: 'MySQL（已有 MySQL 或多实例）',
+    title: 'Настройка базы данных', subtitle: '首次使用，请选择数据库类型',
     host: 'Хост', port: 'Порт', user: 'Пользователь', password: 'Пароль', database: 'База данных',
     test: 'Проверить', save: 'Сохранить и инициализировать', testing: 'Проверка...', saving: 'Инициализация...',
     testOk: 'Подключено', testFail: 'Ошибка подключения', tip: 'Подсказка: если MySQL в том же Compose — укажите имя сервиса (например db); иначе IP NAS в локальной сети.',
@@ -506,6 +511,7 @@ const ru = {
     bundleNone: 'Без пакета', bundleJoin: 'В существующий пакет', bundleCreate: 'Создать пакет', bundleName: 'Название пакета',
     showInCalendar: 'Показывать в календаре', website: 'Сайт',
     browse: 'По категориям', browseTitle: 'Выбор сервиса', searchPh: 'Поиск сервисов…', pickHint: 'Нажмите на сервис, чтобы заполнить название, иконку и сайт',
+    listLoadFailed: 'Не удалось загрузить подписки', iconLoadFailed: 'Не удалось загрузить библиотеку иконок',
     secTrialCard: 'Пробный / Карта', trialEnd: 'Конец пробного', cancelBy: 'Отменить до', cardLast4: 'Карта (4 цифры)', cardExpiry: 'Срок карты (ММ/ГГ)',
     csvImported: 'Импортировано подписок: {n}', perMember: 'на чел.', trialTag: 'проб', cancelTag: 'отмена', cardTag: 'карта',
     renewTitle: 'Подтвердить продление', renewMsg: 'Выберите способ продления «{name}»:',
@@ -574,7 +580,7 @@ const ru = {
     digest: 'Еженедельная сводка', over: 'Превышен бюджет', budgetLeft: 'Остаток бюджета'
   },
   wk: { mon: 'Пн', tue: 'Вт', wed: 'Ср', thu: 'Чт', fri: 'Пт', sat: 'Сб', sun: 'Вс' },
-  sec: { revoke: 'Отозвать',
+  sec: { defaultPasswordWarning: 'Ваш аккаунт использует пароль по умолчанию. Нажмите здесь, чтобы изменить его.', revoke: 'Отозвать',
     title: 'Безопасность', twofa: 'Двухфакторная (2FA)', on: 'вкл', off: 'выкл', enable: 'Включить', disable: 'Выключить',
     confirmEnable: 'Подтвердить', scanTip: 'Отсканируйте в Google Authenticator / 1Password или введите ключ вручную:',
     enabledOk: '2FA включена', disabledOk: '2FA выключена', enterPwd: 'Введите пароль, чтобы выключить 2FA',
@@ -586,7 +592,7 @@ const ru = {
     howto: 'Как обновить (данные сохраняются, авто-миграция):', view: 'Что нового', banner: 'Доступна версия v{v} — см. Настройки',
     backupTip: 'Перед обновлением сделайте резервную копию.'
   },
-  common: { loading: 'Загрузка...', save: 'Сохранить', actions: 'Действия', status: 'Статус', date: 'Дата', confirm: 'Подтвердить', cancel: 'Отмена', close: 'Закрыть' }
+  common: { loading: 'Загрузка...', retry: 'Повторить', save: 'Сохранить', actions: 'Действия', status: 'Статус', date: 'Дата', confirm: 'Подтвердить', cancel: 'Отмена', close: 'Закрыть' }
 }
 
 export default createI18n({

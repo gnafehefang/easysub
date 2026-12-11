@@ -8,6 +8,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -21,6 +22,11 @@ from app.database import Base
 
 class User(Base):
     __tablename__ = "users"
+
+    @property
+    def insecure_default_password(self) -> bool:
+        from app.security import insecure_default_password
+        return insecure_default_password(self.password_hash)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -155,6 +161,7 @@ class Subscription(Base):
 
     start_date: Mapped[date] = mapped_column(Date, default=date.today)
     next_renewal_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    billing_anchor_day: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_renewed_at: Mapped[date | None] = mapped_column(Date, nullable=True)   # 最近付款/续费日
 

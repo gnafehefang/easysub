@@ -38,7 +38,9 @@ def _gen_code() -> str:
     return f"{secrets.randbelow(1000000):06d}"
 
 
-# 登录失败限流（内存版）：同一用户名在锁定窗口内失败过多则暂时拒绝
+# 登录失败限流（内存版）：按「来源 IP + 用户名」计数。
+# 不做只按 IP 的全局限制：经 Lucky/Caddy/nginx 反代时所有请求共用代理的 IP，
+# 按 IP 计数会让任何人用 30 次错误密码锁住全部用户。
 _FAILS: dict[str, list[float]] = {}
 _MAX_FAILS = 8
 _LOCK_SECONDS = 900
@@ -152,15 +154,18 @@ def verify_email(payload: VerifyEmailIn, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=TokenOut)
 def login(
+    request: Request,
     form: OAuth2PasswordRequestForm = Depends(),
     otp: str | None = Form(default=None),
     sync_client: bool = Form(default=False),
     db: Session = Depends(get_db),
 ):
-    _check_lock(form.username)
+    client_ip = request.client.host if request.client else "unknown"
+    login_key = f"login:{client_ip}:{form.username.lower()}"
+    _check_lock(login_key)
     user = db.scalar(select(User).where(User.username == form.username))
     if not user or not verify_password(form.password, user.password_hash):
-        _record_fail(form.username)
+        _record_fail(login_key)
         if sync_client and not user:
             raise HTTPException(401, {"code": "ACCOUNT_NOT_REGISTERED", "message": "该账号尚未在此服务器注册", "registration": True})
         raise HTTPException(401, "用户名或密码错误")
@@ -178,9 +183,9 @@ def login(
                 raise HTTPException(401, {"code": "OTP_REQUIRED", "message": "请输入网页账号的两步验证码"})
             raise HTTPException(401, "需要两步验证码", headers={"X-2FA-Required": "1"})
         if not pyotp.TOTP(user.totp_secret).verify(otp.strip(), valid_window=1):
-            _record_fail(form.username)
+            _record_fail(login_key)
             raise HTTPException(401, "两步验证码不正确")
-    _clear_fail(form.username)
+    _clear_fail(login_key)
     activity.log("auth.login", f"用户 {user.username} 登录", user=user)
     return TokenOut(
         access_token=create_access_token(user.id, user.auth_version),

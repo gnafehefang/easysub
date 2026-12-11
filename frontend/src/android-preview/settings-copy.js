@@ -23,10 +23,6 @@ export const settingsCopy = {
     "en": "Save reminder settings",
     "ru": "Сохранить напоминания"
   },
-  "网页版的今天／明天紧急续费提醒可突破免打扰，手机端需在通知权限页明确告知。系统权限、通知点击跳转及重启恢复待真机实现。": {
-    "en": "Urgent renewal reminders for today or tomorrow can bypass quiet hours. Android system permissions and restart recovery still need device validation.",
-    "ru": "Срочные напоминания на сегодня и завтра могут обходить тихие часы. Разрешения Android и восстановление после перезапуска ещё требуют проверки."
-  },
   "删除分类或支付方式会解除订阅关联，删除捆绑包不会删除订阅；在用币种不能删除。": {
     "en": "Deleting a category, payment method or bundle keeps its subscriptions. A currency in use cannot be deleted.",
     "ru": "Удаление категории, способа оплаты или пакета сохраняет подписки. Используемую валюту удалить нельзя."
@@ -211,14 +207,6 @@ export const settingsCopy = {
     "en": "This browser preview cannot validate Android app lock, secure storage or system authentication.",
     "ru": "Браузерный макет не проверяет блокировку Android, защищённое хранилище и системную аутентификацию."
   },
-  "删除预览数据的确认口令为": {
-    "en": "Preview deletion confirmation:",
-    "ru": "Подтверждение удаления в макете:"
-  },
-  "。正式 App 将使用删除确认和设备认证，不沿用网站账号密码。": {
-    "en": "The Android app will use deletion confirmation and device authentication, not a website password.",
-    "ru": "Android-приложение использует подтверждение удаления и проверку устройства, не пароль сайта."
-  },
   "EasySub · Android 设计预览": {
     "en": "EasySub · Android design preview",
     "ru": "EasySub · макет Android"
@@ -274,5 +262,21 @@ export const settingsCopy = {
   "已导出 ICS 文件快照": {
     "en": "ICS file snapshot exported",
     "ru": "Снимок ICS экспортирован"
+  },
+  "汇率由本机联网获取，自定义币种使用手动汇率。缺少汇率的币种显示“未缓存”。": {
+    "en": "Rates are fetched online by this device; custom currencies keep their manual rates. Missing rates are marked as unavailable.",
+    "ru": "Курсы загружаются этим устройством из сети; для своих валют используются ручные курсы. Отсутствующие курсы отмечены отдельно."
+  },
+  "打开应用时超过 12 小时会自动更新，也可手动刷新。": {
+    "en": "Rates update automatically when the app opens if older than 12 hours, or refresh them now.",
+    "ru": "Курсы обновляются при запуске, если старше 12 часов; можно обновить вручную."
+  },
+  "汇率已更新": {
+    "en": "Rates updated",
+    "ru": "Курсы обновлены"
+  },
+  "更新于": {
+    "en": "Updated",
+    "ru": "Обновлено"
   }
 }

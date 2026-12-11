@@ -6,7 +6,7 @@
 
     <div class="set-grid">
       <!-- 账号与密码 -->
-      <section class="card sect">
+      <section id="account" class="card sect">
         <h3 class="sh"><span class="hi" v-html="icon('users')"></span>{{ t('account.title') }}</h3>
         <div class="pair">
           <div>
@@ -144,7 +144,7 @@
           <li v-for="tk in tokens" :key="tk.id">
             <div class="il-main">
               <b>{{ tk.name }}</b>
-              <span class="muted">{{ tk.masked }} · {{ tk.last_used_at ? fmtTime(tk.last_used_at) : t('sec.neverUsed') }}</span>
+              <span class="muted">{{ fmtTime(tk.created_at) }} · {{ tk.last_used_at ? fmtTime(tk.last_used_at) : t('sec.neverUsed') }}</span>
             </div>
             <button class="btn ghost danger sm icon" :aria-label="t('sec.revoke')" :title="t('sec.revoke')" @click="revokeToken(tk.id)">
               <span v-html="icon('x')"></span>

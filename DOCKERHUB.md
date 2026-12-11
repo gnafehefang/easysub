@@ -1,36 +1,53 @@
 # EasySub · 省心订阅
 
-v2.0.0 增加账号会话撤销、整站加密灾备和通知出站限制；升级前请阅读 [升级说明](https://github.com/suyijun8182/easysub/blob/v2.0.0/docs/update-v2.0.0.md)。自动备份需配置 `BACKUP_PASSWORD`，内网通知需配置 `OUTBOUND_PRIVATE_ALLOWLIST`。
+Self-hosted subscription / renewal manager with **14 notification channels**, so you never let a subscription — or a SIM keep-alive plan — expire.
 
-Self-hosted subscription / renewal manager with **14 notification channels** so you never let a subscription — or a SIM keep-alive plan — expire.
-
-自托管的订阅 / 续费 / 保号管理系统，**14 种通知渠道**（Telegram / 飞书 / QQ / Bark / Email / Pushplus / Server酱 / 企业微信 / 钉钉 / Discord / Slack / ntfy / Gotify / Webhook）提醒续费，防止忘记导致过期。
+自托管的订阅 / 续费 / 保号管理系统，通过 **14 种通知渠道**（Telegram、飞书、QQ、Bark、Email、Pushplus、Server酱、企业微信、钉钉、Discord、Slack、ntfy、Gotify、Webhook）提醒续费，避免因忘记而过期。
 
 - **Source / 源码**: https://github.com/suyijun8182/easysub
-- **Tags**: `latest`, `v*` (per release) — multi-arch `linux/amd64` + `linux/arm64`
-- **GHCR mirror**: `ghcr.io/suyijun8182/easysub:latest`
+- **Tags**: `latest`, `vX.Y.Z` per release — multi-arch `linux/amd64` + `linux/arm64`
+- **GHCR mirror / 国内镜像**: `ghcr.io/suyijun8182/easysub:latest`
 - **Changelog / 更新日志**: https://github.com/suyijun8182/easysub/blob/main/CHANGELOG.md
+- **Live demo / 在线体验**: https://easysub.vviip.dpdns.org:8443/ （`guest` / `guest123`）
 
-> The image does **not** bundle a database. On first visit a web wizard asks for **your existing MySQL 8** connection.
-> 镜像**不内置数据库**，首次访问网页向导填入你已有的 MySQL 连接即可。
+## 🆕 v2.1.2
 
-## Quick start / 快速开始
+- **Faster Subscriptions page**: the list loads first and the icon library only when needed; a failed icon library no longer hides your subscriptions (thanks @leon4z).
+  **「订阅管理」打开更快**，图标库按需加载，加载失败也不影响订阅列表。
+
+## v2.1.1
+
+- **Notifications work behind a fake-ip proxy DNS** (Clash / mihomo): Telegram and other channels are no longer blocked when the domain resolves into `198.18.0.0/15`. A blocked request now names the host, the address and the `OUTBOUND_PRIVATE_ALLOWLIST` entry to add.
+  **修复 fake-ip 代理下通知被误拦**；被拦截时提示会写明域名、地址和应加入白名单的 `host:port`。
+
+## v2.1.0
+
+- **SQLite is now the default — no MySQL needed.** Existing MySQL deployments keep working with no changes.
+  **支持 SQLite 并设为默认**，不用再准备 MySQL；原来的 MySQL 部署升级后照常运行。
+- **Month-end renewals no longer drift** (Jan 31 → Feb 28 → Mar 31), and the renewal preview no longer shows a day early in time zones west of UTC. Dates that already drifted to the 28th need one manual fix.
+  **修复月末续费漂移**和时区导致的预览少一天。已经漂移到 28 号的订阅需要手动改回一次。
+- **One-command Linux install without Docker** — see the GitHub README.
+  **新增不依赖 Docker 的 Linux 一键安装**，详见 GitHub README。
+- **Android 0.3.2-alpha** (APK on GitHub Releases): the top bar and sync button are no longer hidden under the status bar on some phones.
+  **Android 0.3.2-alpha**：修复部分手机上顶栏和同步按钮被状态栏遮挡。
+
+## Quick start / 快速开始（SQLite，推荐）
 
 ```bash
 docker run -d --name easysub \
   -p 8842:8000 \
-  -e JWT_SECRET="$(openssl rand -hex 32)" \
-  -e ADMIN_USERNAME=admin \
-  -e ADMIN_PASSWORD=admin123 \
+  -e EASYSUB_DB=sqlite \
   -e TZ=Asia/Shanghai \
   -v easysub_data:/app/data \
   --restart unless-stopped \
   suyijun8182/easysub:latest
 ```
 
-Then open `http://<host>:8842`, finish the DB wizard, and log in.
+Open `http://<host>:8842` and register — the first account becomes the administrator. With `EASYSUB_DB=sqlite` the database is created on first start and the setup wizard is skipped. **Keep the `easysub_data` volume**: it holds the database, the auto-generated JWT key, icons and backups.
 
-## docker-compose
+打开 `http://<服务器IP>:8842` 注册，第一个账号就是管理员。设置 `EASYSUB_DB=sqlite` 后首次启动会自动建库，跳过安装向导。**一定要保留 `easysub_data` 数据卷**，数据库、自动生成的密钥、图标和备份都在里面。
+
+### docker-compose (SQLite)
 
 ```yaml
 services:
@@ -39,11 +56,9 @@ services:
     container_name: easysub
     restart: unless-stopped
     environment:
-      JWT_SECRET: change-me-to-a-random-secret
+      EASYSUB_DB: sqlite
       TZ: Asia/Shanghai
-      ADMIN_USERNAME: admin
-      ADMIN_PASSWORD: admin123
-      ADMIN_EMAIL: admin@example.com
+      # BACKUP_PASSWORD: at-least-12-characters   # enables daily encrypted backups
     volumes:
       - easysub_data:/app/data
     ports:
@@ -52,61 +67,67 @@ volumes:
   easysub_data:
 ```
 
+### Using your own MySQL 8 / 使用已有的 MySQL 8
+
+Leave out `EASYSUB_DB`. On first visit the setup wizard opens: choose **MySQL**, enter the connection details, test, then save. Inside a container, use the MySQL host's real IP or service name, not `localhost`.
+
+不设置 `EASYSUB_DB`，首次访问会进入安装向导：选择 **MySQL**，填写连接信息，测试后保存。容器里不能填 `localhost`，要填实际 IP 或服务名。
+
 ## Environment variables / 环境变量
 
-| Var | Description |
+All optional. 全部可选。
+
+| Var | Description / 说明 |
 |-----|-------------|
-| `JWT_SECRET` | **Required.** Random secret for auth tokens. |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_EMAIL` | Initial admin account created on first init. |
-| `TZ` | Timezone, e.g. `Asia/Shanghai`. |
-| `REMINDER_SCAN_TIME` | Daily scan time for reminders, e.g. `09:00`. |
-| `REQUIRE_ADMIN_APPROVAL` | Require admin approval for new sign-ups. Default `false` (sign up and log in right away). |
-| `TELEGRAM_BOT_TOKEN` | Optional; can also be set in the web UI. |
-| `EXCHANGE_API_BASE` / `EXCHANGE_API_URL` | Exchange-rate source (defaults provided). |
+| `EASYSUB_DB` | `sqlite` = create a SQLite database on first start and skip the wizard. Ignored once a database is configured. 首次启动自动初始化 SQLite。 |
+| `JWT_SECRET` | Strong custom key. If empty, a persistent key is generated in `/app/data/jwt_secret`. 留空时自动生成并保存在数据卷。 |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_EMAIL` | Pre-created admin. Without `ADMIN_PASSWORD`, the first registered account becomes admin. 不设密码时，第一个注册的账号是管理员。 |
+| `BACKUP_PASSWORD` | 12+ characters; enables daily encrypted backups (SQLite also keeps 7 database snapshots). 每日自动加密备份的密码。 |
+| `TZ` | Time zone, e.g. `Asia/Shanghai`. 时区。 |
+| `REMINDER_SCAN_TIME` | Daily reminder time, default `09:00`. 每日提醒时间。 |
+| `REQUIRE_ADMIN_APPROVAL` | Require admin approval for sign-ups, default `false`. 注册是否需要审核。 |
+| `OUTBOUND_PRIVATE_ALLOWLIST` | LAN targets notifications may reach, e.g. `nas.lan:5000,192.168.1.10:7890`. 允许访问的内网地址。 |
+| `TELEGRAM_BOT_TOKEN` | Optional; can also be set in the web UI. 可在网页中设置。 |
+| `EXCHANGE_API_BASE` / `EXCHANGE_API_URL` | Exchange-rate source (defaults provided). 汇率数据源。 |
 
-## Volumes
+## Volume / 数据卷
 
-- `/app/data` — DB connection config (`db_config.json`) + uploaded icons. Persist this.
+- `/app/data` — SQLite database, DB connection config, JWT key, uploaded icons and backups. **Persist this.**
+  SQLite 数据库、连接配置、JWT 密钥、图标和备份都在这里，**必须持久化**。
 
 ## Upgrade / 升级
 
-**v1.14.0 / App 同步后端**：建议固定镜像 `suyijun8182/easysub:v1.14.0`。升级前备份 MySQL、原 Compose/.env 和 `/app/data`，保留原 `JWT_SECRET`，不要重新生成。启动会新增四张同步表，数据库账号需要 CREATE/ALTER 权限。
-
-保持原项目、端口、反向代理和数据卷；只更新 app 镜像并重建。`/api/health` 应显示 `version: 1.14.0`、`configured: true`、`sync_protocol: 1`。完整步骤和回滚：[v1.14.0 更新方案](https://github.com/suyijun8182/easysub/blob/main/docs/update-v1.14.0.md)。
-
-Data lives in **your MySQL**; upgrading only swaps the image and is non-destructive.
-数据都在**你自己的 MySQL** 里，升级只换镜像，不会动数据。
+Upgrading only swaps the image; new columns are migrated automatically on start.
+升级只更换镜像，新增字段在启动时自动迁移，数据不会丢失。
 
 ```bash
 # compose
-docker compose -f docker-compose.hub.yml pull && docker compose -f docker-compose.hub.yml up -d
+docker compose pull && docker compose up -d
 
-# docker run
+# docker run: pull, then recreate with the same volume and environment
 docker pull suyijun8182/easysub:latest
-# 使用原来的环境、网络、端口和挂载配置重建，镜像改为固定版本。
-# 特别保留原 JWT_SECRET 和 /app/data，不要重新运行上方随机生成密钥的首次安装命令。
+docker rm -f easysub && docker run -d --name easysub ... suyijun8182/easysub:latest
 ```
 
-NAS 图形界面：重新拉取 `latest` 标签 → 重建容器，保持 `/app/data` 映射与环境变量不变。
-新增列由程序启动时**自动迁移**（幂等，不丢旧数据）。
+NAS GUI: re-pull the `latest` tag and recreate the container, keeping the `/app/data` mapping and environment unchanged.
+NAS 图形界面：重新拉取 `latest`，再重建容器，`/app/data` 映射和环境变量保持不变。
 
-> **升级前建议先备份**：网页 **设置 → 数据备份** 导出 JSON；管理员可用 **整站备份** 导出全部成员数据。
-> Before upgrading, export a backup from **Settings → Data backup** (admins: full-site backup).
+> **Back up first / 升级前先备份**: Settings → Data backup → export JSON (admins: full-site backup).
+> 在“设置 → 数据备份”导出 JSON，管理员可导出整站备份。
 
-## What's new / 最近更新
+### MySQL → SQLite
 
-- **v1.13.0** — Bulk actions on subscriptions (renew / enable / disable / move / delete) and a button-based reorder mode; fixed login errors and the 2FA prompt vanishing on a fresh browser; keyboard & screen-reader fixes across forms and dialogs. 订阅批量操作与按钮排序；修复登录报错不显示、新浏览器下两步验证无法登录；表单与弹窗无障碍改进。
-- **v1.12.1** — Sign-up no longer needs admin approval; set `REQUIRE_ADMIN_APPROVAL=true` to keep it. 注册后直接可用，如需审核设 `REQUIRE_ADMIN_APPROVAL=true`。
-- **v1.12.0** — Full UI redesign: remaining-cycle bar on every card, green / yellow / red expiry states, renewal-timeline dashboard, mobile bottom tab bar. Backup import now shows the real error instead of "invalid file format". 全站 UI 改版；导入备份报错显示真实原因。
-- **v1.11.x** — WeCom self-built app push; fixes for the notification panel disappearing and for deleting subscriptions that had sent reminders. 企业微信自建应用推送；修复通知面板消失与删除订阅报错。
+Export a **full-site backup** from the old instance, start a new SQLite instance **on a new volume**, register the admin, import the backup in Settings → Data backup, check the data, then switch over. Copy `data/icons` separately if you uploaded custom icons.
 
-## Features
+在旧实例导出**整站备份** → 用**新的数据卷**启动 SQLite 实例并注册管理员 → 在“设置 → 数据备份”导入 → 核对数据后切换入口。上传过的自定义图标需要单独复制 `data/icons`。
 
-Multi-user (JWT, admin/user roles, open sign-up — admin approval optional) · redesigned UI (remaining-cycle bar, renewal timeline, mobile tab bar) · recurring & one-time subscriptions with **bulk actions** and button / drag reordering · keyboard & screen-reader friendly · **14 notification channels** (Telegram / Feishu / QQ / Bark / Email / Pushplus / ServerChan / **WeCom — group robot *or* self-built app** / DingTalk / Discord / Slack / ntfy / Gotify / Webhook) with quiet hours & weekly digest · trial / cancel / card-expiry reminders · monthly budget with overspend alert · built-in service library (100s of presets incl. dozens of carriers & eSIM) · multi-language (中/EN/RU) · 6 themes (incl. system-follow) · multi-currency with live FX · dashboard & reports + **CSV export** · Apple-style calendar + **.ics feed** · per-user & **admin full-site** backup/restore + **daily auto-backup** + CSV import/export · **2FA · API tokens · encrypted secrets** · **auto DB reconnect** & auto-migration · **PWA installable** · **in-app update check** · Home Assistant integration.
+## Features / 功能
 
-## NAS install guides
+Multi-user with open sign-up · recurring & one-time subscriptions with bulk actions and drag reordering · carrier keep-alive mode · **14 notification channels** with quiet hours & weekly digest · trial / cancel-by / card-expiry reminders · monthly budget · built-in library of hundreds of services (icons ship with the image) · dashboard, reports & CSV export · calendar + `.ics` feed · multi-currency with live FX · personal & full-site backup/restore + daily encrypted auto-backup · 2FA · API tokens · encrypted secrets · auto DB reconnect & auto-migration · PWA · Android app with two-way sync (alpha) · Home Assistant endpoint · 中文 / English / Русский · 6 themes.
 
-Synology / QNAP / fnOS / Unraid / TrueNAS — see [各厂家NAS安装教程.md](https://github.com/suyijun8182/easysub/blob/main/%E5%90%84%E5%8E%82%E5%AE%B6NAS%E5%AE%89%E8%A3%85%E6%95%99%E7%A8%8B.md) in the repo.
+## NAS install guides / NAS 安装教程
+
+Synology / QNAP / fnOS / Unraid / TrueNAS — see [各厂家NAS安装教程.md](https://github.com/suyijun8182/easysub/blob/main/%E5%90%84%E5%8E%82%E5%AE%B6NAS%E5%AE%89%E8%A3%85%E6%95%99%E7%A8%8B.md).
 
 ## License
 
